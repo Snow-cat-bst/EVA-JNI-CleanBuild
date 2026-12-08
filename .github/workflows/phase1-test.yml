@@ -1,0 +1,26 @@
+
+name: E-VA Phase 1 Artifact Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  artifact-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Create test package
+        run: |
+          mkdir -p eva-phase1-test
+          echo "E-VA JNI CleanBuild" > eva-phase1-test/PROJECT.txt
+          echo "Phase 1 Artifact Test Passed" > eva-phase1-test/RESULT.txt
+          echo "ARM64 JNI build pipeline verification" > eva-phase1-test/INFO.txt
+          zip -r eva-phase1-test.zip eva-phase1-test
+
+      - name: Upload test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eva-phase1-test
+          path: eva-phase1-test.zip
+          if-no-files-found: error
+          retention-days: 7
