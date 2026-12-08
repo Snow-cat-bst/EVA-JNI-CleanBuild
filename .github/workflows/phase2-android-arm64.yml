@@ -17,7 +17,7 @@ jobs:
           path: llama.cpp
 
       - name: 設定 Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: 安裝 Android NDK 與 CMake
         run: |
