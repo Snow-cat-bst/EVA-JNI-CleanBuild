@@ -1,18 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application
-        android:allowBackup="true"
-        android:label="E-VA"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>
+package com.eva.companion
 
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.TextView
 
+class MainActivity : Activity() {
+
+    external fun nativeGetStatus(): String
+
+    companion object {
+        init {
+            System.loadLibrary("eva_native")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val welcome = TextView(this).apply {
+            text = "E-VA\n\n妳好，我是 E-VA。\n\n${nativeGetStatus()}"
+            textSize = 22f
+            gravity = Gravity.CENTER
+        }
+
+        setContentView(welcome)
+    }
+}
