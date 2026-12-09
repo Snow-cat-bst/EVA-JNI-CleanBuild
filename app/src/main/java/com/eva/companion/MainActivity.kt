@@ -2,31 +2,310 @@ package com.eva.companion
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 
 class MainActivity : Activity() {
 
     external fun nativeGetStatus(): String
     external fun nativeLoadModel(modelPath: String): String
-    external fun nativeUnloadModel(): Unit
+    external fun nativeUnloadModel()
     external fun nativeGetChatTemplate(): String
 
     companion object {
+        private const val REQUEST_SELECT_MODEL = 5101
+
         init {
             System.loadLibrary("eva_native")
         }
     }
 
+    private lateinit var statusText: TextView
+    private lateinit var pathText: TextView
+    private lateinit var selectButton: Button
+    private lateinit var loadButton: Button
+    private lateinit var unloadButton: Button
+
+    private var selectedModel: File? = null
+    private var busy = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val welcome = TextView(this).apply {
-            text = "E-VA\n\n妳好，我是 E-VA。\n\n${nativeGetStatus()}"
-            textSize = 22f
+        buildInterface()
+        statusText.text = nativeGetStatus()
+    }
+
+    private fun buildInterface() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(28), dp(22), dp(22))
+        }
+
+        val title = TextView(this).apply {
+            text = "E-VA"
+            textSize = 30f
             gravity = Gravity.CENTER
         }
 
-        setContentView(welcome)
+        val subtitle = TextView(this).apply {
+            text = "Local AI Model Manager"
+            textSize = 15f
+            gravity = Gravity.CENTER
+        }
+
+        statusText = TextView(this).apply {
+            text = "正在初始化..."
+            textSize = 16f
+            setPadding(0, dp(24), 0, dp(20))
+        }
+
+        pathText = TextView(this).apply {
+            text = "尚未選取模型"
+            textSize = 13f
+        }
+
+        selectButton = Button(this).apply {
+            text = "選取 GGUF 模型"
+            setOnClickListener { openModelPicker() }
+        }
+
+        loadButton = Button(this).apply {
+            text = "載入模型"
+            isEnabled = false
+            setOnClickListener { loadSelectedModel() }
+        }
+
+        unloadButton = Button(this).apply {
+            text = "卸載模型"
+            isEnabled = false
+            setOnClickListener { unloadModel() }
+        }
+
+        root.addView(title)
+        root.addView(subtitle)
+        root.addView(statusText)
+        root.addView(pathText)
+        root.addView(selectButton)
+        root.addView(loadButton)
+        root.addView(unloadButton)
+
+        val scroll = ScrollView(this).apply {
+            addView(root)
+        }
+
+        setContentView(scroll)
+    }
+
+    private fun openModelPicker() {
+        if (busy) return
+
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+
+        startActivityForResult(intent, REQUEST_SELECT_MODEL)
+    }
+
+    @Deprecated("Using Activity result API for compatibility")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode != REQUEST_SELECT_MODEL ||
+            resultCode != RESULT_OK) return
+
+        val uri: Uri = data?.data ?: return
+
+        statusText.text = "已選取檔案，準備複製..."
+        setBusy(true)
+
+        Thread {
+            try {
+                val modelFile = copyModelToAppStorage(uri)
+
+                runOnUiThread {
+                    selectedModel = modelFile
+                    pathText.text = "模型位置：\n${modelFile.absolutePath}"
+                    statusText.text =
+                        "模型複製完成，可以開始載入。"
+                    loadButton.isEnabled = true
+                    setBusy(false)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text =
+                        "模型複製失敗：${e.message}"
+                    setBusy(false)
+                }
+            }
+        }.start()
+    }
+
+    private fun copyModelToAppStorage(uri: Uri): File {
+        val baseDir = getExternalFilesDir(null) ?: filesDir
+        val modelDir = File(baseDir, "models")
+
+        if (!modelDir.exists() && !modelDir.mkdirs()) {
+            throw IOException("無法建立模型資料夾")
+        }
+
+        val target = File(
+            modelDir,
+            "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+        )
+
+        val temp = File(modelDir, "model-copy.tmp")
+
+        try {
+            val inputStream = contentResolver.openInputStream(uri)
+                ?: throw IOException("無法開啟選取的檔案")
+
+            BufferedInputStream(inputStream).use { input ->
+                FileOutputStream(temp).use { output ->
+
+                    val magic = ByteArray(4)
+                    var offset = 0
+
+                    while (offset < 4) {
+                        val count = input.read(
+                            magic, offset, 4 - offset
+                        )
+                        if (count < 0) {
+                            throw IOException("檔案太短，不是有效 GGUF")
+                        }
+                        offset += count
+                    }
+
+                    if (String(magic, Charsets.US_ASCII) != "GGUF") {
+                        throw IOException("檔案格式不是 GGUF")
+                    }
+
+                    output.write(magic)
+
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+
+                    output.flush()
+                }
+            }
+
+            if (target.exists() && !target.delete()) {
+                throw IOException("無法更新舊模型檔案")
+            }
+
+            if (!temp.renameTo(target)) {
+                throw IOException("無法完成模型檔案儲存")
+            }
+
+            return target
+
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
+    }
+
+    private fun loadSelectedModel() {
+        val modelFile = selectedModel ?: return
+        if (busy) return
+
+        setBusy(true)
+        statusText.text =
+            "正在載入 Qwen3-4B...\n請保持 App 開啟，首次載入需要時間。"
+
+        Thread {
+            try {
+                val result = nativeLoadModel(
+                    modelFile.absolutePath
+                )
+
+                val template = nativeGetChatTemplate()
+                val currentStatus = nativeGetStatus()
+
+                runOnUiThread {
+                    statusText.text = buildString {
+                        append(result)
+                        append("\n\n")
+                        append(currentStatus)
+
+                        if (!template.startsWith("ERROR:")) {
+                            append("\n\nChat Template：可用")
+                        } else {
+                            append("\n\nChat Template：")
+                            append(template)
+                        }
+                    }
+
+                    unloadButton.isEnabled =
+                        result.startsWith("SUCCESS:")
+
+                    setBusy(false)
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text =
+                        "模型載入發生錯誤：${e.message}"
+                    setBusy(false)
+                }
+            }
+        }.start()
+    }
+
+    private fun unloadModel() {
+        if (busy) return
+
+        setBusy(true)
+        statusText.text = "正在卸載模型..."
+
+        Thread {
+            try {
+                nativeUnloadModel()
+                val result = nativeGetStatus()
+
+                runOnUiThread {
+                    statusText.text = result
+                    unloadButton.isEnabled = false
+                    setBusy(false)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text =
+                        "卸載失敗：${e.message}"
+                    setBusy(false)
+                }
+            }
+        }.start()
+    }
+
+    private fun setBusy(value: Boolean) {
+        busy = value
+        selectButton.isEnabled = !value
+        loadButton.isEnabled = !value && selectedModel != null
+        unloadButton.isEnabled =
+            !value && unloadButton.isEnabled
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
     }
 }
