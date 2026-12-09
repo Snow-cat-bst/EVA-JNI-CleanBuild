@@ -1,0 +1,18 @@
+# Local native libraries
+app/src/main/jniLibs/
+
+# Third-party source
+third_party/
+
+# Local backups
+backup/
+
+# Native build output
+build-android/
+
+# Gradle and Android build output
+.gradle/
+**/build/
+
+# Local GGUF models
+*.gguf

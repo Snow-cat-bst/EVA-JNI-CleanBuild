@@ -8,6 +8,9 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     external fun nativeGetStatus(): String
+    external fun nativeLoadModel(modelPath: String): String
+    external fun nativeUnloadModel(): Unit
+    external fun nativeGetChatTemplate(): String
 
     companion object {
         init {
