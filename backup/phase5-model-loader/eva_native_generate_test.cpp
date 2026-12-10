@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <string>
 #include <mutex>
+#include <vector>
 
 #include "llama.h"
 
