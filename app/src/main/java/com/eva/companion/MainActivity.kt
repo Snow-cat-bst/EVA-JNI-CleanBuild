@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     external fun nativeLoadModel(modelPath: String): String
     external fun nativeUnloadModel()
     external fun nativeGetChatTemplate(): String
+    external fun nativeGenerate(userMessage: String): String
 
     companion object {
         private const val REQUEST_SELECT_MODEL = 5101
