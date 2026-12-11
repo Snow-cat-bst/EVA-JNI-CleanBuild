@@ -294,12 +294,10 @@ Java_com_eva_companion_MainActivity_nativeUnloadModel(
 }
 
 
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_com_eva_companion_MainActivity_nativeGenerate(
+static jstring native_generate(
         JNIEnv * env,
-        jobject /* thiz */,
-        jstring user_message) {
+        jstring user_message,
+        jobject callback) {
 
     std::string user_text;
 
@@ -310,6 +308,27 @@ Java_com_eva_companion_MainActivity_nativeGenerate(
     if (user_text.empty()) {
         return make_result(env, "ERROR: Empty user message");
     }
+
+    jclass callback_class = nullptr;
+    jmethodID callback_method = nullptr;
+
+    if (callback != nullptr) {
+        callback_class = env->GetObjectClass(callback);
+        if (callback_class == nullptr) {
+            return nullptr;
+        }
+
+        callback_method = env->GetMethodID(
+            callback_class,
+            "onText",
+            "(Ljava/lang/String;)V"
+        );
+
+        if (callback_method == nullptr) {
+            return nullptr;
+        }
+    }
+
 
     // Default to Qwen3 non-thinking mode.
     // Preserve explicit /think and /no_think directives.
@@ -576,6 +595,82 @@ Java_com_eva_companion_MainActivity_nativeGenerate(
 
     // Generate response.
     std::string output;
+    size_t emitted_size = 0;
+
+    auto complete_utf8_prefix =
+        [](const std::string & value, size_t start) -> size_t {
+            size_t i = start;
+
+            while (i < value.size()) {
+                const uint8_t first =
+                    static_cast<uint8_t>(value[i]);
+
+                size_t count = 0;
+
+                if (first <= 0x7F) {
+                    count = 1;
+                } else if (first >= 0xC2 && first <= 0xDF) {
+                    count = 2;
+                } else if (first >= 0xE0 && first <= 0xEF) {
+                    count = 3;
+                } else if (first >= 0xF0 && first <= 0xF4) {
+                    count = 4;
+                } else {
+                    ++i;
+                    continue;
+                }
+
+                if (i + count > value.size()) {
+                    break;
+                }
+
+                bool continuation_ok = true;
+
+                for (size_t j = 1; j < count; ++j) {
+                    const uint8_t next =
+                        static_cast<uint8_t>(value[i + j]);
+
+                    if ((next & 0xC0) != 0x80) {
+                        continuation_ok = false;
+                        break;
+                    }
+                }
+
+                i += continuation_ok ? count : 1;
+            }
+
+            return i;
+        };
+
+    auto emit_until = [&](size_t end) -> bool {
+        if (callback == nullptr || end <= emitted_size) {
+            return true;
+        }
+
+        jstring chunk = utf8_to_java(
+            env,
+            output.substr(emitted_size, end - emitted_size)
+        );
+
+        if (chunk == nullptr) {
+            return false;
+        }
+
+        env->CallVoidMethod(
+            callback,
+            callback_method,
+            chunk
+        );
+
+        env->DeleteLocalRef(chunk);
+
+        if (env->ExceptionCheck()) {
+            return false;
+        }
+
+        emitted_size = end;
+        return true;
+    };
 
     for (int32_t i = 0; i < max_new_tokens; ++i) {
         llama_token token = llama_sampler_sample(
@@ -630,6 +725,17 @@ Java_com_eva_companion_MainActivity_nativeGenerate(
             );
         }
 
+        if (callback != nullptr) {
+            const size_t safe_end = complete_utf8_prefix(
+                output,
+                emitted_size
+            );
+
+            if (!emit_until(safe_end)) {
+                return nullptr;
+            }
+        }
+
         // No need to decode another token after the final output token.
         if (i + 1 >= max_new_tokens) {
             break;
@@ -669,5 +775,41 @@ Java_com_eva_companion_MainActivity_nativeGenerate(
         }
     }
 
+    if (callback != nullptr) {
+        // Flush the remaining bytes, including any malformed trailing bytes.
+        if (!emit_until(output.size())) {
+            return nullptr;
+        }
+
+        return make_result(env, "OK");
+    }
+
     return utf8_to_java(env, output);
+}
+
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_eva_companion_MainActivity_nativeGenerate(
+        JNIEnv * env,
+        jobject /* thiz */,
+        jstring user_message) {
+
+    return native_generate(env, user_message, nullptr);
+}
+
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_eva_companion_MainActivity_nativeGenerateStream(
+        JNIEnv * env,
+        jobject /* thiz */,
+        jstring user_message,
+        jobject callback) {
+
+    if (callback == nullptr) {
+        return make_result(env, "ERROR: Stream callback is null");
+    }
+
+    return native_generate(env, user_message, callback);
 }

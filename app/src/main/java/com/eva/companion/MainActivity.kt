@@ -18,11 +18,19 @@ import java.io.IOException
 
 class MainActivity : Activity() {
 
+    interface StreamCallback {
+        fun onText(text: String)
+    }
+
     external fun nativeGetStatus(): String
     external fun nativeLoadModel(modelPath: String): String
     external fun nativeUnloadModel()
     external fun nativeGetChatTemplate(): String
     external fun nativeGenerate(userMessage: String): String
+    external fun nativeGenerateStream(
+        userMessage: String,
+        callback: StreamCallback
+    ): String
 
     companion object {
         private const val REQUEST_SELECT_MODEL = 5101
@@ -333,21 +341,33 @@ class MainActivity : Activity() {
 
         chatInput.setText("")
         chatHistory.append("\n\n你：\n$message")
+        chatHistory.append("\n\nE-VA：")
 
         setBusy(true)
 
         Thread {
             try {
-                val reply = nativeGenerate(message)
+                val result = nativeGenerateStream(
+                    message,
+                    object : StreamCallback {
+                        override fun onText(text: String) {
+                            runOnUiThread {
+                                chatHistory.append(text)
+                            }
+                        }
+                    }
+                )
 
                 runOnUiThread {
-                    chatHistory.append("\n\nE-VA：\n$reply")
+                    if (result.startsWith("ERROR:")) {
+                        chatHistory.append("\n生成錯誤：$result")
+                    }
                     setBusy(false)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     chatHistory.append(
-                        "\n\nE-VA：生成錯誤：${e.message}"
+                        "\n生成錯誤：${e.message}"
                     )
                     setBusy(false)
                 }
