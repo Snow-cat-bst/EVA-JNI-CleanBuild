@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -36,9 +37,13 @@ class MainActivity : Activity() {
     private lateinit var selectButton: Button
     private lateinit var loadButton: Button
     private lateinit var unloadButton: Button
+    private lateinit var chatHistory: TextView
+    private lateinit var chatInput: EditText
+    private lateinit var sendButton: Button
 
     private var selectedModel: File? = null
     private var busy = false
+    private var modelLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +98,24 @@ class MainActivity : Activity() {
             setOnClickListener { unloadModel() }
         }
 
+        chatHistory = TextView(this).apply {
+            text = "E-VA 對話\n請先載入模型。"
+            textSize = 15f
+            setPadding(0, dp(20), 0, dp(12))
+        }
+
+        chatInput = EditText(this).apply {
+            hint = "輸入訊息..."
+            isEnabled = false
+            minLines = 2
+        }
+
+        sendButton = Button(this).apply {
+            text = "傳送訊息"
+            isEnabled = false
+            setOnClickListener { sendChat() }
+        }
+
         root.addView(title)
         root.addView(subtitle)
         root.addView(statusText)
@@ -100,6 +123,9 @@ class MainActivity : Activity() {
         root.addView(selectButton)
         root.addView(loadButton)
         root.addView(unloadButton)
+        root.addView(chatHistory)
+        root.addView(chatInput)
+        root.addView(sendButton)
 
         val scroll = ScrollView(this).apply {
             addView(root)
@@ -256,8 +282,8 @@ class MainActivity : Activity() {
                         }
                     }
 
-                    unloadButton.isEnabled =
-                        result.startsWith("SUCCESS:")
+                    modelLoaded = result.startsWith("SUCCESS:")
+                    unloadButton.isEnabled = modelLoaded
 
                     setBusy(false)
                 }
@@ -285,7 +311,9 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     statusText.text = result
+                    modelLoaded = false
                     unloadButton.isEnabled = false
+                    chatHistory.text = "E-VA 對話\n模型已卸載。"
                     setBusy(false)
                 }
             } catch (e: Exception) {
@@ -298,12 +326,42 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun sendChat() {
+        val message = chatInput.text.toString().trim()
+
+        if (busy || !modelLoaded || message.isEmpty()) return
+
+        chatInput.setText("")
+        chatHistory.append("\n\n你：\n$message")
+
+        setBusy(true)
+
+        Thread {
+            try {
+                val reply = nativeGenerate(message)
+
+                runOnUiThread {
+                    chatHistory.append("\n\nE-VA：\n$reply")
+                    setBusy(false)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    chatHistory.append(
+                        "\n\nE-VA：生成錯誤：${e.message}"
+                    )
+                    setBusy(false)
+                }
+            }
+        }.start()
+    }
+
     private fun setBusy(value: Boolean) {
         busy = value
         selectButton.isEnabled = !value
         loadButton.isEnabled = !value && selectedModel != null
-        unloadButton.isEnabled =
-            !value && unloadButton.isEnabled
+        unloadButton.isEnabled = !value && modelLoaded
+        chatInput.isEnabled = !value && modelLoaded
+        sendButton.isEnabled = !value && modelLoaded
     }
 
     private fun dp(value: Int): Int {
