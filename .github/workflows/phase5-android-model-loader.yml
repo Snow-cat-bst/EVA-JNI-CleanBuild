@@ -1,6 +1,9 @@
 name: E-VA Phase 5 Native Generate Test
 
 on:
+  push:
+    branches:
+      - phase5-native-generate-test
   workflow_dispatch:
 
 permissions:
