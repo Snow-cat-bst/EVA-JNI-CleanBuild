@@ -311,6 +311,13 @@ Java_com_eva_companion_MainActivity_nativeGenerate(
         return make_result(env, "ERROR: Empty user message");
     }
 
+    // Default to Qwen3 non-thinking mode.
+    // Preserve explicit /think and /no_think directives.
+    if (user_text.find("/think") == std::string::npos &&
+        user_text.find("/no_think") == std::string::npos) {
+        user_text += "\n/no_think";
+    }
+
     std::lock_guard<std::mutex> lock(g_mutex);
 
     if (g_model == nullptr || g_ctx == nullptr) {
