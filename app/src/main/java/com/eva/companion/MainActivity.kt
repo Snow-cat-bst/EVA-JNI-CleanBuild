@@ -15,12 +15,21 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : Activity() {
 
     interface StreamCallback {
         fun onText(text: String)
     }
+
+    private data class ChatMessage(
+        val role: String,
+        val content: String
+    )
 
     external fun nativeGetStatus(): String
     external fun nativeLoadModel(modelPath: String): String
@@ -29,6 +38,11 @@ class MainActivity : Activity() {
     external fun nativeGenerate(userMessage: String): String
     external fun nativeGenerateStream(
         userMessage: String,
+        callback: StreamCallback
+    ): String
+    external fun nativeGenerateConversation(
+        roles: Array<String>,
+        contents: Array<String>,
         callback: StreamCallback
     ): String
 
@@ -52,6 +66,7 @@ class MainActivity : Activity() {
     private var selectedModel: File? = null
     private var busy = false
     private var modelLoaded = false
+    private val conversationHistory = mutableListOf<ChatMessage>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -321,6 +336,7 @@ class MainActivity : Activity() {
                     statusText.text = result
                     modelLoaded = false
                     unloadButton.isEnabled = false
+                    conversationHistory.clear()
                     chatHistory.text = "E-VA 對話\n模型已卸載。"
                     setBusy(false)
                 }
@@ -334,6 +350,25 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun buildSystemPrompt(): String {
+        val taipei = ZoneId.of("Asia/Taipei")
+        val formatter = DateTimeFormatter.ofPattern(
+            "yyyy年MM月dd日 EEEE HH:mm:ss",
+            Locale.TAIWAN
+        )
+        val currentTime = ZonedDateTime.now(taipei).format(formatter)
+
+        return """
+你是 E-VA，一位親切、自然、有個性且可靠的繁體中文 AI 夥伴。
+請使用台灣繁體中文回答，語氣自然、直接，不要自稱正在思考。
+請根據提供的對話紀錄延續上下文，不要捏造使用者沒有說過的事情。
+如果不知道答案，請坦白說明，不要編造即時資訊。
+天氣、路況及其他即時資料若沒有可靠來源，不可假裝已經查詢。
+目前台灣時間（Asia/Taipei）：$currentTime
+回答目前日期或時間時，必須以這個時間為準，不可使用訓練資料中的日期。
+""".trimIndent()
+    }
+
     private fun sendChat() {
         val message = chatInput.text.toString().trim()
 
@@ -343,14 +378,35 @@ class MainActivity : Activity() {
         chatHistory.append("\n\n你：\n$message")
         chatHistory.append("\n\nE-VA：")
 
+        val historySnapshot = conversationHistory.toList()
+        val roles = mutableListOf<String>()
+        val contents = mutableListOf<String>()
+
+        roles.add("system")
+        contents.add(buildSystemPrompt())
+
+        for (item in historySnapshot) {
+            roles.add(item.role)
+            contents.add(item.content)
+        }
+
+        roles.add("user")
+        contents.add(message)
+
+        val roleArray = roles.toTypedArray()
+        val contentArray = contents.toTypedArray()
+        val responseBuilder = StringBuilder()
+
         setBusy(true)
 
         Thread {
             try {
-                val result = nativeGenerateStream(
-                    message,
+                val result = nativeGenerateConversation(
+                    roleArray,
+                    contentArray,
                     object : StreamCallback {
                         override fun onText(text: String) {
+                            responseBuilder.append(text)
                             runOnUiThread {
                                 chatHistory.append(text)
                             }
@@ -359,15 +415,31 @@ class MainActivity : Activity() {
                 )
 
                 runOnUiThread {
-                    if (result.startsWith("ERROR:")) {
-                        chatHistory.append("\n生成錯誤：$result")
+                    if (result == "OK" && responseBuilder.isNotEmpty()) {
+                        conversationHistory.add(
+                            ChatMessage("user", message)
+                        )
+                        conversationHistory.add(
+                            ChatMessage("assistant", responseBuilder.toString())
+                        )
+
+                        while (conversationHistory.size > 16) {
+                            conversationHistory.removeAt(0)
+                        }
+                    } else {
+                        chatHistory.append(
+                            "\n生成未完成，這次內容不會保存到對話記憶。"
+                        )
+                        if (result != "OK") {
+                            chatHistory.append("\n生成錯誤：$result")
+                        }
                     }
                     setBusy(false)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     chatHistory.append(
-                        "\n生成錯誤：${e.message}"
+                        "\n生成錯誤：${e.message}\n這次內容不會保存到對話記憶。"
                     )
                     setBusy(false)
                 }
