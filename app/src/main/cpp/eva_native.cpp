@@ -6,6 +6,8 @@
 #include <limits>
 #include <memory>
 #include <algorithm>
+#include <chrono>
+#include <android/log.h>
 
 #include "llama.h"
 
@@ -304,6 +306,20 @@ static jstring native_generate_messages(
         jobjectArray content_array,
         jobject callback) {
 
+    using PerfClock = std::chrono::steady_clock;
+    const auto perf_start = PerfClock::now();
+    auto elapsed_ms = [&](PerfClock::time_point start) -> double {
+        return std::chrono::duration<double, std::milli>(
+            PerfClock::now() - start).count();
+    };
+
+    double format_ms = 0.0;
+    double tokenize_ms = 0.0;
+    double prompt_decode_ms = 0.0;
+    double first_token_ms = -1.0;
+    double first_callback_ms = -1.0;
+    int32_t generated_tokens = 0;
+
     if (role_array == nullptr || content_array == nullptr) {
         return make_result(env, "ERROR: Message arrays are null");
     }
@@ -445,6 +461,7 @@ static jstring native_generate_messages(
 
     std::vector<char> formatted(format_capacity);
 
+    const auto format_start = PerfClock::now();
     int32_t formatted_size = llama_chat_apply_template(
         g_chat_template.c_str(),
         messages.data(),
@@ -482,7 +499,10 @@ static jstring native_generate_messages(
         if (callback_class) env->DeleteLocalRef(callback_class);
         return make_result(env, "ERROR: Invalid formatted prompt");
     }
+    format_ms = elapsed_ms(format_start);
+
     // Tokenize prompt.
+    const auto tokenize_start = PerfClock::now();
     const llama_vocab * vocab = llama_model_get_vocab(g_model);
 
     if (vocab == nullptr) {
@@ -545,6 +565,7 @@ static jstring native_generate_messages(
     }
 
     tokens.resize(static_cast<size_t>(token_count));
+    tokenize_ms = elapsed_ms(tokenize_start);
 
     if (tokens.size() >= context_size) {
         return make_result(env, "ERROR: Prompt exceeds context limit");
@@ -565,6 +586,7 @@ static jstring native_generate_messages(
     }
 
     // Clear previous single-turn KV cache.
+    const auto prompt_decode_start = PerfClock::now();
     llama_memory_clear(llama_get_memory(g_ctx), true);
 
     // Create batch with automatic cleanup.
@@ -627,6 +649,7 @@ static jstring native_generate_messages(
 
         start = end;
     }
+    prompt_decode_ms = elapsed_ms(prompt_decode_start);
 
     // Create sampler chain.
     std::unique_ptr<struct llama_sampler,
@@ -734,6 +757,10 @@ static jstring native_generate_messages(
             return false;
         }
 
+        if (first_callback_ms < 0.0) {
+            first_callback_ms = elapsed_ms(perf_start);
+        }
+
         emitted_size = end;
         return true;
     };
@@ -745,6 +772,9 @@ static jstring native_generate_messages(
             -1
         );
 
+        if (first_token_ms < 0.0) {
+            first_token_ms = elapsed_ms(perf_start);
+        }
 
         if (llama_vocab_is_eog(vocab, token)) {
             generation_reached_eog = true;
@@ -784,6 +814,8 @@ static jstring native_generate_messages(
             static_cast<size_t>(piece_size) > piece.size()) {
             return make_result(env, "ERROR: Token conversion failed");
         }
+
+        ++generated_tokens;
 
         if (piece_size > 0) {
             output.append(
@@ -842,6 +874,14 @@ static jstring native_generate_messages(
             return make_result(env, "ERROR: Generation decoding failed");
         }
     }
+
+    __android_log_print(
+        ANDROID_LOG_INFO, "EVA_PERF",
+        "total=%.2fms format=%.2fms tokenize=%.2fms prompt_decode=%.2fms first_token=%.2fms first_callback=%.2fms prompt_tokens=%d output_tokens=%d",
+        elapsed_ms(perf_start), format_ms, tokenize_ms,
+        prompt_decode_ms, first_token_ms, first_callback_ms,
+        token_count, generated_tokens
+    );
 
     if (callback != nullptr) {
         // Flush the remaining bytes, including any malformed trailing bytes.
