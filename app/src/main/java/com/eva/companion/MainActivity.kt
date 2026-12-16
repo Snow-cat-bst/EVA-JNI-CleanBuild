@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     external fun nativeLoadModel(modelPath: String): String
     external fun nativeUnloadModel()
     external fun nativeGetChatTemplate(): String
+    external fun nativeGetLastPerfReport(): String
     external fun nativeGenerate(userMessage: String): String
     external fun nativeGenerateStream(
         userMessage: String,
@@ -413,6 +414,27 @@ class MainActivity : Activity() {
                         }
                     }
                 )
+
+                if (result == "OK" && responseBuilder.isNotEmpty()) {
+                    try {
+                        val perfReport = nativeGetLastPerfReport()
+                        if (
+                            perfReport.isNotBlank() &&
+                            perfReport != "No performance report available"
+                        ) {
+                            java.io.File(filesDir, "eva_perf.log").appendText(
+                                "timestamp_ms=${System.currentTimeMillis()}\n" +
+                                perfReport + "\n---\n"
+                            )
+                        }
+                    } catch (logError: Exception) {
+                        android.util.Log.w(
+                            "EVA_PERF",
+                            "Could not save performance report",
+                            logError
+                        )
+                    }
+                }
 
                 runOnUiThread {
                     if (result == "OK" && responseBuilder.isNotEmpty()) {

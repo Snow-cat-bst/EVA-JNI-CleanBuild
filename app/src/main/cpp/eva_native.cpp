@@ -14,6 +14,7 @@
 namespace {
 
 std::mutex g_mutex;
+std::string g_last_perf_report;
 
 llama_model * g_model = nullptr;
 llama_context * g_ctx = nullptr;
@@ -875,6 +876,16 @@ static jstring native_generate_messages(
         }
     }
 
+    g_last_perf_report =
+        "total_ms=" + std::to_string(elapsed_ms(perf_start)) +
+        "\nformat_ms=" + std::to_string(format_ms) +
+        "\ntokenize_ms=" + std::to_string(tokenize_ms) +
+        "\nprompt_decode_ms=" + std::to_string(prompt_decode_ms) +
+        "\nfirst_token_ms=" + std::to_string(first_token_ms) +
+        "\nfirst_callback_ms=" + std::to_string(first_callback_ms) +
+        "\nprompt_tokens=" + std::to_string(token_count) +
+        "\noutput_tokens=" + std::to_string(generated_tokens);
+
     __android_log_print(
         ANDROID_LOG_INFO, "EVA_PERF",
         "total=%.2fms format=%.2fms tokenize=%.2fms prompt_decode=%.2fms first_token=%.2fms first_callback=%.2fms prompt_tokens=%d output_tokens=%d",
@@ -1001,4 +1012,20 @@ Java_com_eva_companion_MainActivity_nativeGenerateStream(
     }
 
     return native_generate(env, user_message, callback);
+}
+
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_eva_companion_MainActivity_nativeGetLastPerfReport(
+        JNIEnv * env,
+        jobject /* thiz */) {
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+
+    if (g_last_perf_report.empty()) {
+        return make_result(env, "No performance report available");
+    }
+
+    return make_result(env, g_last_perf_report);
 }
