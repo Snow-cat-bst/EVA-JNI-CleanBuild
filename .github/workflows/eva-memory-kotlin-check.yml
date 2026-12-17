@@ -1,0 +1,51 @@
+name: E-VA Memory Kotlin Compile Check
+
+on:
+  push:
+    branches:
+      - feature/eva-memory-v1
+    paths:
+      - 'app/src/main/java/com/eva/companion/EvaMemoryDatabase.kt'
+      - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - '.github/workflows/eva-memory-kotlin-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kotlin-compile:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout E-VA
+        uses: actions/checkout@v6
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK components
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile Kotlin
+        run: |
+          set -euo pipefail
+          gradle :app:compileDebugKotlin --no-daemon
