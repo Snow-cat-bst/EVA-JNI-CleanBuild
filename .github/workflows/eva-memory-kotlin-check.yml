@@ -6,6 +6,7 @@ on:
       - feature/eva-memory-v1
     paths:
       - 'app/src/main/java/com/eva/companion/EvaMemoryDatabase.kt'
+      - 'app/src/test/java/com/eva/companion/**'
       - 'app/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
@@ -48,4 +49,4 @@ jobs:
       - name: Compile Kotlin
         run: |
           set -euo pipefail
-          gradle :app:compileDebugKotlin --no-daemon
+          gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
