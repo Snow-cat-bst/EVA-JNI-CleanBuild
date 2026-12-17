@@ -161,6 +161,22 @@ class EvaMemoryDatabase(context: Context) :
         return id
     }
 
+    fun addExchange(
+        conversationId: Long,
+        userContent: String,
+        assistantContent: String
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            addMessage(conversationId, "user", userContent)
+            addMessage(conversationId, "assistant", assistantContent)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun getMessages(conversationId: Long): List<EvaMessage> {
         val result = mutableListOf<EvaMessage>()
 

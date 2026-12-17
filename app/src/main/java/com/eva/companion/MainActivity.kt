@@ -67,13 +67,63 @@ class MainActivity : Activity() {
     private var selectedModel: File? = null
     private var busy = false
     private var modelLoaded = false
+    private lateinit var memoryDatabase: EvaMemoryDatabase
+    private var activeConversationId: Long = -1L
     private val conversationHistory = mutableListOf<ChatMessage>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         buildInterface()
+        memoryDatabase = EvaMemoryDatabase(this)
+        restoreConversationHistory()
         statusText.text = nativeGetStatus()
+    }
+
+    private fun restoreConversationHistory() {
+        val conversations = memoryDatabase.getConversations()
+        val savedId = memoryDatabase
+            .getMetadata("active_conversation_id")
+            ?.toLongOrNull()
+
+        val activeConversation = conversations.firstOrNull {
+            it.id == savedId
+        } ?: conversations.firstOrNull()
+
+        activeConversationId = activeConversation?.id
+            ?: memoryDatabase.createConversation("E-VA 對話")
+
+        memoryDatabase.putMetadata(
+            "active_conversation_id",
+            activeConversationId.toString()
+        )
+
+        val messages = memoryDatabase.getMessages(activeConversationId)
+
+        conversationHistory.clear()
+        messages.takeLast(16).forEach { message ->
+            conversationHistory.add(
+                ChatMessage(message.role, message.content)
+            )
+        }
+
+        chatHistory.text = buildString {
+            append("E-VA 對話")
+            if (messages.isEmpty()) {
+                append("\n請先載入模型。")
+            } else {
+                messages.forEach { message ->
+                    append(
+                        if (message.role == "user") {
+                            "\n\n你：\n"
+                        } else {
+                            "\n\nE-VA：\n"
+                        }
+                    )
+                    append(message.content)
+                }
+            }
+        }
     }
 
     private fun buildInterface() {
@@ -337,8 +387,9 @@ class MainActivity : Activity() {
                     statusText.text = result
                     modelLoaded = false
                     unloadButton.isEnabled = false
-                    conversationHistory.clear()
-                    chatHistory.text = "E-VA 對話\n模型已卸載。"
+                    chatHistory.append(
+                        "\n\n（模型已卸載；對話記憶已保留。）"
+                    )
                     setBusy(false)
                 }
             } catch (e: Exception) {
@@ -415,7 +466,24 @@ class MainActivity : Activity() {
                     }
                 )
 
+                var memorySaved = false
+
                 if (result == "OK" && responseBuilder.isNotEmpty()) {
+                    try {
+                        memoryDatabase.addExchange(
+                            activeConversationId,
+                            message,
+                            responseBuilder.toString()
+                        )
+                        memorySaved = true
+                    } catch (memoryError: Exception) {
+                        android.util.Log.e(
+                            "EVA_MEMORY",
+                            "Could not save conversation",
+                            memoryError
+                        )
+                    }
+
                     try {
                         val perfReport = nativeGetLastPerfReport()
                         if (
@@ -447,6 +515,12 @@ class MainActivity : Activity() {
 
                         while (conversationHistory.size > 16) {
                             conversationHistory.removeAt(0)
+                        }
+
+                        if (!memorySaved) {
+                            chatHistory.append(
+                                "\n\n⚠️ 本次回覆已完成，但寫入永久記憶失敗。"
+                            )
                         }
                     } else {
                         chatHistory.append(
