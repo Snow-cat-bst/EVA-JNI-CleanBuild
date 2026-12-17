@@ -163,6 +163,60 @@ class EvaMemoryDatabaseTest {
     }
 
     @Test
+    fun addExchangeSurvivesDatabaseCloseAndReopen() {
+        val conversationId =
+            database.createConversation("Exchange persistence test")
+
+        database.addExchange(
+            conversationId,
+            "永久記憶測試 EVA-MEM-001",
+            "E-VA 已收到並保存測試內容。"
+        )
+
+        database.close()
+        database = EvaMemoryDatabase(context)
+
+        val messages = database.getMessages(conversationId)
+
+        assertEquals(2, messages.size)
+        assertEquals("user", messages[0].role)
+        assertEquals("永久記憶測試 EVA-MEM-001", messages[0].content)
+        assertEquals("assistant", messages[1].role)
+        assertEquals("E-VA 已收到並保存測試內容。", messages[1].content)
+    }
+
+    @Test
+    fun activeConversationIdSurvivesDatabaseCloseAndReopen() {
+        val conversationId =
+            database.createConversation("Active conversation test")
+
+        database.addExchange(
+            conversationId,
+            "測試對話 ID",
+            "ID 保存測試成功。"
+        )
+        database.putMetadata(
+            "active_conversation_id",
+            conversationId.toString()
+        )
+
+        database.close()
+        database = EvaMemoryDatabase(context)
+
+        val restoredId = database
+            .getMetadata("active_conversation_id")
+            ?.toLongOrNull()
+
+        assertEquals(conversationId, restoredId)
+
+        val restoredConversation = database.getConversations()
+            .firstOrNull { it.id == restoredId }
+
+        assertNotNull(restoredConversation)
+        assertEquals(2, database.getMessages(restoredId!!).size)
+    }
+
+    @Test
     fun messageCannotReferenceMissingConversation() {
         try {
             database.addMessage(
