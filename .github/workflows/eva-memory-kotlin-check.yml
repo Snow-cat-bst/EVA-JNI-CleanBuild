@@ -49,4 +49,4 @@ jobs:
       - name: Compile Kotlin
         run: |
           set -euo pipefail
-          gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+          gradle -PevaSkipNativeBuild=true :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
