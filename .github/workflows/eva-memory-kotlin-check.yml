@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/eva-memory-v1
+      - feature/eva-memory-diagnostic
     paths:
       - 'app/src/main/java/com/eva/companion/EvaMemoryDatabase.kt'
       - 'app/src/test/java/com/eva/companion/**'
