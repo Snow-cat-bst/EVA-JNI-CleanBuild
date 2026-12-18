@@ -1,6 +1,7 @@
 package com.eva.companion
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -177,6 +178,11 @@ class MainActivity : Activity() {
             setOnClickListener { showMemoryDiagnostics() }
         }
 
+        val memoryManagerButton = Button(this).apply {
+            text = "長期記憶管理"
+            setOnClickListener { showLongTermMemoryList() }
+        }
+
         chatHistory = TextView(this).apply {
             text = "E-VA 對話\n請先載入模型。"
             textSize = 15f
@@ -203,6 +209,7 @@ class MainActivity : Activity() {
         root.addView(loadButton)
         root.addView(unloadButton)
         root.addView(memoryDiagnosticButton)
+        root.addView(memoryManagerButton)
         root.addView(chatHistory)
         root.addView(chatInput)
         root.addView(sendButton)
@@ -618,6 +625,64 @@ $memorySection
                 }
             }
         }.start()
+    }
+
+
+    private fun showLongTermMemoryList() {
+        try {
+            val memories = memoryDatabase.getLongTermMemories()
+
+            val formatter = DateTimeFormatter.ofPattern(
+                "yyyy-MM-dd HH:mm:ss",
+                Locale.TAIWAN
+            ).withZone(ZoneId.of("Asia/Taipei"))
+
+            val content = if (memories.isEmpty()) {
+                "目前沒有已保存的長期記憶。"
+            } else {
+                memories.joinToString("\n\n--------------------\n\n") { memory ->
+                    buildString {
+                        append("記憶 ID：${memory.id}")
+                        append("\n分類：${memory.category}")
+                        append("\n來源：${memory.source}")
+                        append("\n置頂：${if (memory.pinned) "是" else "否"}")
+                        append("\n建立時間：")
+                        append(formatter.format(
+                            java.time.Instant.ofEpochMilli(memory.createdAt)
+                        ))
+                        append("\n更新時間：")
+                        append(formatter.format(
+                            java.time.Instant.ofEpochMilli(memory.updatedAt)
+                        ))
+                        append("\n\n內容：\n${memory.content}")
+                    }
+                }
+            }
+
+            val textView = TextView(this).apply {
+                text = content
+                textSize = 15f
+                setTextIsSelectable(true)
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+            }
+
+            val scrollView = ScrollView(this).apply {
+                addView(textView)
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("E-VA 長期記憶（${memories.size} 筆）")
+                .setView(scrollView)
+                .setPositiveButton("關閉", null)
+                .show()
+
+        } catch (e: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("記憶讀取失敗")
+                .setMessage(e.message ?: "未知錯誤")
+                .setPositiveButton("關閉", null)
+                .show()
+        }
     }
 
     private fun showMemoryDiagnostics() {
