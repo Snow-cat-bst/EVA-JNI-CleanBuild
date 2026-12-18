@@ -95,6 +95,27 @@ jobs:
           set -euo pipefail
           gradle -PevaSkipNativeBuild=true :app:testDebugUnitTest --no-daemon
 
+      - name: Show memory unit test failure details
+        if: always()
+        run: |
+          echo "===== TEST XML FAILURE DETAILS ====="
+          if [ -d app/build/test-results/testDebugUnitTest ]; then
+            grep -R -n -A 8 -B 2 -E 'failure message=|error message=|Caused by:|MavenArtifactFetcher|IOException' app/build/test-results/testDebugUnitTest --include='*.xml' || true
+          else
+            echo "Test XML directory not found."
+          fi
+
+      - name: Upload memory unit test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eva-memory-unit-test-diagnostics
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Set separate Memory Beta application ID
         run: |
           set -euo pipefail
