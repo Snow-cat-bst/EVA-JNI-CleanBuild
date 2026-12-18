@@ -212,6 +212,7 @@ class MainActivity : Activity() {
         }
 
         setContentView(scroll)
+        setBusy(false)
     }
 
     private fun openModelPicker() {
@@ -443,7 +444,51 @@ $memorySection
     private fun sendChat() {
         val message = chatInput.text.toString().trim()
 
-        if (busy || !modelLoaded || message.isEmpty()) return
+        if (busy || message.isEmpty()) return
+
+        val memoryPrefixes = listOf("E-VA，請記住", "E-VA,請記住", "請記住")
+        val memoryPrefix = memoryPrefixes.firstOrNull {
+            message.startsWith(it, ignoreCase = true)
+        }
+
+        if (memoryPrefix != null) {
+            val memoryContent = message
+                .substring(memoryPrefix.length)
+                .trimStart(' ', '：', ':', '，', ',', '、')
+                .trim()
+
+            chatInput.setText("")
+            chatHistory.append("\n\n你：\n$message")
+            chatHistory.append("\n\nE-VA：")
+
+            if (memoryContent.isBlank()) {
+                chatHistory.append("請在「請記住」後面補上要保存的內容。")
+                return
+            }
+
+            try {
+                val memoryId = memoryDatabase.saveLongTermMemory(
+                    category = "使用者明確記憶",
+                    content = memoryContent,
+                    source = "manual",
+                    pinned = false
+                )
+                chatHistory.append("已保存到本機長期記憶（ID：$memoryId）。")
+            } catch (memoryError: Exception) {
+                android.util.Log.e(
+                    "EVA_MEMORY",
+                    "保存明確長期記憶失敗",
+                    memoryError
+                )
+                chatHistory.append("長期記憶保存失敗：${memoryError.message}")
+            }
+            return
+        }
+
+        if (!modelLoaded) {
+            chatHistory.append("\n\nE-VA：請先載入模型。")
+            return
+        }
 
         chatInput.setText("")
         chatHistory.append("\n\n你：\n$message")
@@ -627,8 +672,8 @@ $memorySection
         selectButton.isEnabled = !value
         loadButton.isEnabled = !value && selectedModel != null
         unloadButton.isEnabled = !value && modelLoaded
-        chatInput.isEnabled = !value && modelLoaded
-        sendButton.isEnabled = !value && modelLoaded
+        chatInput.isEnabled = !value
+        sendButton.isEnabled = !value
     }
 
     private fun dp(value: Int): Int {
