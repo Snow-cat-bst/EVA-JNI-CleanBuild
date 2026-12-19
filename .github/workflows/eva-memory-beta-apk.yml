@@ -128,10 +128,45 @@ jobs:
           set -euo pipefail
           gradle assembleDebug -Pandroid.native.buildOutput=verbose
 
+      - name: Sign Memory Beta APK with stable E-VA key
+        env:
+          EVA_KEYSTORE_BASE64: ${{ secrets.EVA_KEYSTORE_BASE64 }}
+          EVA_STORE_PASSWORD: ${{ secrets.EVA_STORE_PASSWORD }}
+          EVA_KEY_ALIAS: ${{ secrets.EVA_KEY_ALIAS }}
+          EVA_KEY_PASSWORD: ${{ secrets.EVA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$EVA_KEYSTORE_BASE64"
+          test -n "$EVA_STORE_PASSWORD"
+          test -n "$EVA_KEY_ALIAS"
+          test -n "$EVA_KEY_PASSWORD"
+
+          KEYSTORE="$RUNNER_TEMP/eva-release.jks"
+          APK_IN="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="app/build/outputs/apk/debug/app-debug-fixed-signed.apk"
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
+
+          printf '%s' "$EVA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          test -s "$KEYSTORE"
+          test -x "$APKSIGNER"
+          test -s "$APK_IN"
+
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias "$EVA_KEY_ALIAS" \
+            --ks-pass env:EVA_STORE_PASSWORD \
+            --key-pass env:EVA_KEY_PASSWORD \
+            --out "$APK_OUT" \
+            "$APK_IN"
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK_OUT"
+          test -s "$APK_OUT"
+
       - name: Upload Memory Beta APK
         uses: actions/upload-artifact@v4
         with:
           name: eva-memory-beta-arm64
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug-fixed-signed.apk
           if-no-files-found: error
           retention-days: 7
