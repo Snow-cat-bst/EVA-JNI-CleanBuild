@@ -119,9 +119,14 @@ jobs:
       - name: Set separate Memory Beta application ID
         run: |
           set -euo pipefail
-          sed -i 's/applicationId = "com.eva.companion.test"/applicationId = "com.eva.companion.test.memorybeta"/' app/build.gradle.kts
-          grep -n 'applicationId' app/build.gradle.kts
-          grep -q 'applicationId = "com.eva.companion.test.memorybeta"' app/build.gradle.kts
+          sed -i 's/applicationId = "com.eva.companion.test"/applicationId = "com.eva.companion.test.memorybeta5"/' app/build.gradle.kts
+          sed -i 's/versionName = "1.0"/versionName = "5.0"/' app/build.gradle.kts
+          sed -i 's/android:label="E-VA"/android:label="E-VA 5"/' app/src/main/AndroidManifest.xml
+          grep -n -E 'applicationId|versionName' app/build.gradle.kts
+          grep -n 'android:label' app/src/main/AndroidManifest.xml
+          grep -q 'applicationId = "com.eva.companion.test.memorybeta5"' app/build.gradle.kts
+          grep -q 'versionName = "5.0"' app/build.gradle.kts
+          grep -q 'android:label="E-VA 5"' app/src/main/AndroidManifest.xml
 
       - name: Build Memory Beta APK
         run: |
